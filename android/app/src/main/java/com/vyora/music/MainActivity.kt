@@ -258,17 +258,26 @@ private fun VYORAApp() {
                     )
                 }
                 withContext(Dispatchers.IO) { dao.upsertTracks(enriched) }
+                val importedTracks = enriched.map { entity ->
+                    LocalTrack(Uri.parse(entity.uri), entity.title, entity.artist, entity.album, entity.durationMs, entity.artworkPath)
+                }
+                val updatedTracks = (tracks + importedTracks).distinctBy { it.uri }
+                val items = updatedTracks.map { track ->
+                    MediaItem.Builder()
+                        .setUri(track.uri)
+                        .setMediaId(track.uri.toString())
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(track.title)
+                                .setArtist(track.artist)
+                                .setAlbumTitle(track.album)
+                                .build()
+                        )
+                        .build()
+                }
+                controller?.setMediaItems(items)
+                controller?.prepare()
             }
-            val updatedTracks = (tracks + imported).distinctBy { it.uri }
-            val items = updatedTracks.map { track ->
-                MediaItem.Builder()
-                    .setUri(track.uri)
-                    .setMediaId(track.uri.toString())
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).build())
-                    .build()
-            }
-            controller?.setMediaItems(items)
-            controller?.prepare()
             selectedTab = 3
         }
     }
