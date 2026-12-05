@@ -109,6 +109,18 @@ private fun VYORAApp() {
         onDispose { player.removeListener(listener) }
     }
 
+    LaunchedEffect(controller, tracks) {
+        val player = controller
+        if (player != null && tracks.isNotEmpty() && player.currentMediaItem == null) {
+            player.setMediaItems(tracks.map { track ->
+                MediaItem.Builder().setUri(track.uri)
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).build())
+                    .build()
+            })
+            player.prepare()
+        }
+    }
+
     LaunchedEffect(controller, isPlaying) {
         while (controller != null && isPlaying) {
             currentPosition = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
@@ -130,8 +142,9 @@ private fun VYORAApp() {
             LocalTrack(uri, queryDisplayName(context, uri))
         }
         if (imported.isNotEmpty()) {
-            tracks = (tracks + imported).distinctBy { it.uri }
-            val items = tracks.map { track ->
+            val updatedTracks = (tracks + imported).distinctBy { it.uri }
+            tracks = updatedTracks
+            val items = updatedTracks.map { track ->
                 MediaItem.Builder()
                     .setUri(track.uri)
                     .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).build())
