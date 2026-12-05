@@ -19,6 +19,7 @@ data class TrackEntity(
     val artist: String = "",
     val album: String = "",
     val durationMs: Long = 0L,
+    val artworkPath: String? = null,
     val addedAt: Long = System.currentTimeMillis()
 )
 
@@ -71,6 +72,9 @@ interface VYORADao {
     @Query("DELETE FROM tracks WHERE uri = :uri")
     suspend fun deleteTrack(uri: String)
 
+    @Query("UPDATE tracks SET title = :title, artist = :artist, album = :album, durationMs = :durationMs, artworkPath = :artworkPath WHERE uri = :uri")
+    suspend fun updateTrackMetadata(uri: String, title: String, artist: String, album: String, durationMs: Long, artworkPath: String?)
+
     @Query("SELECT * FROM favorites ORDER BY addedAt DESC")
     fun observeFavorites(): Flow<List<FavoriteEntity>>
 
@@ -119,7 +123,7 @@ interface VYORADao {
         PlaylistTrackEntity::class,
         ListeningHistoryEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class VYORADatabase : RoomDatabase() {
