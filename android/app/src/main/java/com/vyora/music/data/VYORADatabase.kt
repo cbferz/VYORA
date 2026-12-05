@@ -92,6 +92,9 @@ interface VYORADao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun addTrackToPlaylist(item: PlaylistTrackEntity)
 
+    @Query("SELECT COUNT(*) FROM playlist_tracks WHERE playlistId = :playlistId")
+    suspend fun playlistTrackCount(playlistId: Long): Int
+
     @Query("SELECT t.* FROM tracks t INNER JOIN playlist_tracks p ON p.trackUri = t.uri WHERE p.playlistId = :playlistId ORDER BY p.position")
     fun observePlaylistTracks(playlistId: Long): Flow<List<TrackEntity>>
 
