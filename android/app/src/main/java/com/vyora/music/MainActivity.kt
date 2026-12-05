@@ -22,6 +22,10 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
@@ -49,12 +53,15 @@ import androidx.media3.session.SessionToken
 import androidx.room.Room
 import com.vyora.music.data.FavoriteEntity
 import com.vyora.music.data.ListeningHistoryEntity
+import com.vyora.music.data.PlaylistEntity
+import com.vyora.music.data.PlaylistTrackEntity
 import com.vyora.music.data.TrackEntity
 import com.vyora.music.data.VYORADatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flowOf
 import org.json.JSONArray
 import org.json.JSONObject
 import com.google.common.util.concurrent.ListenableFuture
@@ -85,6 +92,15 @@ private fun VYORAApp() {
     val trackEntities by dao.observeTracks().collectAsState(initial = emptyList())
     val favoriteEntities by dao.observeFavorites().collectAsState(initial = emptyList())
     val favoriteUris = remember(favoriteEntities) { favoriteEntities.map { it.trackUri }.toSet() }
+    val historyEntries by dao.observeHistory().collectAsState(initial = emptyList())
+    val playlists by dao.observePlaylists().collectAsState(initial = emptyList())
+    var selectedPlaylistId by remember { mutableStateOf<Long?>(null) }
+    val selectedPlaylistTracks by remember(selectedPlaylistId) {
+        selectedPlaylistId?.let { dao.observePlaylistTracks(it) } ?: flowOf(emptyList())
+    }.collectAsState(initial = emptyList())
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var playlistName by remember { mutableStateOf("") }
+    var addTrackUri by remember { mutableStateOf<String?>(null) }
     val tracks = remember(trackEntities) {
         trackEntities.map { LocalTrack(Uri.parse(it.uri), it.title) }
     }
@@ -237,6 +253,114 @@ private fun VYORAApp() {
             }
 
             when (selectedTab) {
+                6 -> {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selectedTab = 0 }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Назад", tint = TextPrimary) }
+                        Column(Modifier.weight(1f)) {
+                            Text("Избранное", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text("${favoriteUris.size} треков", color = TextMuted, fontSize = 12.sp)
+                        }
+                    }
+                    val favoriteTracks = tracks.filter { it.uri.toString() in favoriteUris }
+                    if (favoriteTracks.isEmpty()) EmptyLibrary { selectedTab = 3 }
+                    else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(favoriteTracks, key = { _, track -> track.uri.toString() }) { _, track ->
+                            Row(Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(16.dp)).clickable {
+                                controller?.let { player ->
+                                    player.setMediaItems(favoriteTracks.map { item -> MediaItem.Builder().setUri(item.uri).setMediaId(item.uri.toString()).setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).build()).build() })
+                                    player.prepare(); player.play(); selectedTab = 4
+                                }
+                            }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Favorite, contentDescription = null, tint = Violet)
+                                Text(track.title, Modifier.weight(1f).padding(horizontal = 12.dp), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                IconButton(onClick = { scope.launch { dao.removeFavorite(track.uri.toString()) } }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Убрать из избранного", tint = TextMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+                7 -> {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selectedTab = 0 }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Назад", tint = TextPrimary) }
+                        Column {
+                            Text("История", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text("Последние 100 запусков", color = TextMuted, fontSize = 12.sp)
+                        }
+                    }
+                    if (historyEntries.isEmpty()) EmptyLibrary { selectedTab = 3 }
+                    else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(historyEntries, key = { _, entry -> entry.id }) { _, entry ->
+                            val track = tracks.firstOrNull { it.uri.toString() == entry.trackUri }
+                            if (track != null) {
+                                Row(Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(16.dp)).clickable {
+                                    controller?.let { player ->
+                                        player.setMediaItem(MediaItem.Builder().setUri(track.uri).setMediaId(entry.trackUri).setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).build()).build())
+                                        player.prepare(); player.play(); selectedTab = 4
+                                    }
+                                }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.History, contentDescription = null, tint = Violet)
+                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                        Text(track.title, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(java.text.SimpleDateFormat("dd.MM.yyyy · HH:mm", java.util.Locale.getDefault()).format(java.util.Date(entry.playedAt)), color = TextMuted, fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                8 -> {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selectedTab = 0 }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Назад", tint = TextPrimary) }
+                        Column(Modifier.weight(1f)) {
+                            Text("Плейлисты", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text("${playlists.size} коллекций", color = TextMuted, fontSize = 12.sp)
+                        }
+                        FilledTonalButton(onClick = { playlistName = ""; showCreatePlaylist = true }) { Icon(Icons.Default.Add, contentDescription = null); Text("Создать") }
+                    }
+                    if (playlists.isEmpty()) EmptyLibrary { showCreatePlaylist = true }
+                    else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(playlists, key = { _, playlist -> playlist.id }) { _, playlist ->
+                            Row(Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(16.dp)).clickable {
+                                selectedPlaylistId = playlist.id; selectedTab = 9
+                            }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.QueueMusic, contentDescription = null, tint = Violet)
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(playlist.name, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text("Открыть плейлист", color = TextMuted, fontSize = 11.sp)
+                                }
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Violet)
+                            }
+                        }
+                    }
+                }
+                9 -> {
+                    val playlist = playlists.firstOrNull { it.id == selectedPlaylistId }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selectedTab = 8 }) { Icon(Icons.Default.SkipPrevious, contentDescription = "Назад", tint = TextPrimary) }
+                        Column {
+                            Text(playlist?.name ?: "Плейлист", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                            Text("${selectedPlaylistTracks.size} треков", color = TextMuted, fontSize = 12.sp)
+                        }
+                    }
+                    if (selectedPlaylistTracks.isEmpty()) EmptyLibrary { selectedTab = 3 }
+                    else LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(selectedPlaylistTracks, key = { _, track -> track.uri }) { _, track ->
+                            Row(Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(16.dp)).clickable {
+                                controller?.let { player ->
+                                    player.setMediaItem(MediaItem.Builder().setUri(Uri.parse(track.uri)).setMediaId(track.uri).setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).build()).build())
+                                    player.prepare(); player.play(); selectedTab = 4
+                                }
+                            }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Violet)
+                                Text(track.title, Modifier.weight(1f).padding(horizontal = 12.dp), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                IconButton(onClick = { scope.launch { selectedPlaylistId?.let { dao.removeTrackFromPlaylist(it, track.uri) } } }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Удалить из плейлиста", tint = TextMuted)
+                                }
+                            }
+                        }
+                    }
+                }
                 4 -> {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -385,6 +509,9 @@ private fun VYORAApp() {
                                         Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Violet)
                                     }
                                     Text(track.title, Modifier.weight(1f).padding(horizontal = 12.dp), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                                    IconButton(onClick = { addTrackUri = track.uri.toString() }) {
+                                        Icon(Icons.Default.PlaylistAdd, contentDescription = "Добавить в плейлист", tint = TextMuted)
+                                    }
                                     IconButton(onClick = {
                                         scope.launch {
                                             if (track.uri.toString() in favoriteUris) dao.removeFavorite(track.uri.toString())
@@ -428,7 +555,7 @@ private fun VYORAApp() {
                     Text("ТВОЯ БИБЛИОТЕКА", color = TextMuted, fontSize = 11.sp, letterSpacing = 1.4.sp)
                     Spacer(Modifier.height(10.dp))
                     listOf("Недавно прослушанное", "Любимые треки", "Мои плейлисты").forEachIndexed { index, label ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clickable { selectedTab = when (index) { 0 -> 7; 1 -> 6; else -> 8 } }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(42.dp).background(SurfaceDark, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
                                 Icon(if (index == 1) Icons.Default.FavoriteBorder else Icons.Default.LibraryMusic, contentDescription = null, tint = Violet)
                             }
@@ -478,6 +605,46 @@ private fun VYORAApp() {
             Spacer(Modifier.height(10.dp))
         }
     }
+    if (showCreatePlaylist) {
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylist = false },
+            title = { Text("Новый плейлист") },
+            text = { OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, singleLine = true, label = { Text("Название") }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = playlistName.trim()
+                    if (name.isNotEmpty()) scope.launch {
+                        dao.createPlaylist(PlaylistEntity(name = name))
+                        showCreatePlaylist = false
+                    }
+                }, enabled = playlistName.isNotBlank()) { Text("Создать") }
+            },
+            dismissButton = { TextButton(onClick = { showCreatePlaylist = false }) { Text("Отмена") } }
+        )
+    }
+    addTrackUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { addTrackUri = null },
+            title = { Text("Добавить в плейлист") },
+            text = {
+                Column {
+                    if (playlists.isEmpty()) Text("Сначала создай плейлист.")
+                    playlists.forEach { playlist ->
+                        TextButton(onClick = {
+                            scope.launch {
+                                val count = dao.playlistTrackCount(playlist.id)
+                                dao.addTrackToPlaylist(PlaylistTrackEntity(playlistId = playlist.id, trackUri = uri, position = count))
+                                addTrackUri = null
+                            }
+                        }) { Text(playlist.name) }
+                    }
+                    TextButton(onClick = { addTrackUri = null; showCreatePlaylist = true }) { Text("＋ Создать плейлист") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { addTrackUri = null }) { Text("Закрыть") } }
+        )
+    }
+
 }
 
 @Composable
