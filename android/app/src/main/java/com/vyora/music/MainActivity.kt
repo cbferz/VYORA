@@ -24,6 +24,9 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.*
@@ -76,6 +79,8 @@ private fun VYORAApp() {
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var currentIndex by remember { mutableIntStateOf(-1) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
 
     LaunchedEffect(context) {
         val restored = withContext(Dispatchers.IO) {
@@ -216,6 +221,59 @@ private fun VYORAApp() {
             }
 
             when (selectedTab) {
+                4 -> {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { selectedTab = 0 }) { Icon(Icons.Default.Explore, contentDescription = "Назад", tint = TextPrimary) }
+                            Spacer(Modifier.weight(1f))
+                            Text("СЕЙЧАС ИГРАЕТ", color = TextMuted, fontSize = 10.sp, letterSpacing = 2.sp)
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = { selectedTab = 3 }) { Icon(Icons.Default.LibraryMusic, contentDescription = "Очередь", tint = TextPrimary) }
+                        }
+                        Spacer(Modifier.height(26.dp))
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Brush.linearGradient(listOf(Color(0xFF49366E), Color(0xFF171522), Color(0xFF0D0C13))), RoundedCornerShape(28.dp)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Color(0xFFBDA8FF), modifier = Modifier.size(100.dp))
+                        }
+                        Spacer(Modifier.height(28.dp))
+                        Text(currentTitle, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Локальная медиатека", color = TextMuted, fontSize = 13.sp)
+                        Spacer(Modifier.height(24.dp))
+                        Slider(
+                            value = if (duration > 0L) currentPosition.coerceIn(0L, duration).toFloat() else 0f,
+                            onValueChange = { currentPosition = it.toLong() },
+                            onValueChangeFinished = { controller?.seekTo(currentPosition) },
+                            valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                            enabled = duration > 0L,
+                            colors = SliderDefaults.colors(thumbColor = Violet, activeTrackColor = Violet)
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(formatTime(currentPosition), color = TextMuted, fontSize = 11.sp)
+                            Text(formatTime(duration), color = TextMuted, fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.height(18.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { shuffleEnabled = !shuffleEnabled; controller?.shuffleModeEnabled = shuffleEnabled }) {
+                                Icon(Icons.Default.Shuffle, contentDescription = "Перемешать", tint = if (shuffleEnabled) Violet else TextMuted)
+                            }
+                            IconButton(onClick = { controller?.seekToPreviousMediaItem() }, modifier = Modifier.size(54.dp)) {
+                                Icon(Icons.Default.SkipPrevious, contentDescription = "Предыдущий трек", tint = TextPrimary, modifier = Modifier.size(34.dp))
+                            }
+                            FilledIconButton(onClick = { if (isPlaying) controller?.pause() else controller?.play() }, modifier = Modifier.size(68.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Violet)) {
+                                Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (isPlaying) "Пауза" else "Играть", tint = Color.White, modifier = Modifier.size(36.dp))
+                            }
+                            IconButton(onClick = { controller?.seekToNextMediaItem() }, modifier = Modifier.size(54.dp)) {
+                                Icon(Icons.Default.SkipNext, contentDescription = "Следующий трек", tint = TextPrimary, modifier = Modifier.size(34.dp))
+                            }
+                            IconButton(onClick = {
+                                repeatMode = when (repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
+                                controller?.repeatMode = repeatMode
+                            }) {
+                                Icon(Icons.Default.Repeat, contentDescription = "Повтор", tint = if (repeatMode == Player.REPEAT_MODE_OFF) TextMuted else Violet)
+                            }
+                        }
+                        Text(when (repeatMode) { Player.REPEAT_MODE_ONE -> "Повтор трека"; Player.REPEAT_MODE_ALL -> "Повтор очереди"; else -> "Повтор выключен" }, color = TextMuted, fontSize = 10.sp)
+                    }
+                }
                 3 -> {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
@@ -307,7 +365,7 @@ private fun VYORAApp() {
             if (controller != null && (currentIndex >= 0 || isPlaying)) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .background(Color(0xFF211B30), RoundedCornerShape(17.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
+                        .background(Color(0xFF211B30), RoundedCornerShape(17.dp)).clickable { selectedTab = 4 }.padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -367,4 +425,9 @@ private fun queryDisplayName(context: android.content.Context, uri: Uri): String
         }
     }
     return name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Неизвестный трек"
+}
+
+private fun formatTime(milliseconds: Long): String {
+    val totalSeconds = milliseconds.coerceAtLeast(0L) / 1000L
+    return "%d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
 }
