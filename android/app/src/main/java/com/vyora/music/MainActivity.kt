@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -81,6 +82,7 @@ private fun VYORAApp() {
     var currentIndex by remember { mutableIntStateOf(-1) }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var queueVersion by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(context) {
         val restored = withContext(Dispatchers.IO) {
@@ -144,7 +146,9 @@ private fun VYORAApp() {
         val player = controller ?: return@DisposableEffect onDispose { }
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { queueVersion++ }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                queueVersion++
                 currentTitle = mediaItem?.mediaMetadata?.title?.toString() ?: "Неизвестный трек"
                 currentIndex = player.currentMediaItemIndex
                 duration = player.duration.coerceAtLeast(0L)
@@ -228,7 +232,7 @@ private fun VYORAApp() {
                             Spacer(Modifier.weight(1f))
                             Text("СЕЙЧАС ИГРАЕТ", color = TextMuted, fontSize = 10.sp, letterSpacing = 2.sp)
                             Spacer(Modifier.weight(1f))
-                            IconButton(onClick = { selectedTab = 3 }) { Icon(Icons.Default.LibraryMusic, contentDescription = "Очередь", tint = TextPrimary) }
+                            IconButton(onClick = { selectedTab = 5 }) { Icon(Icons.Default.QueueMusic, contentDescription = "Очередь", tint = TextPrimary) }
                         }
                         Spacer(Modifier.height(26.dp))
                         Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Brush.linearGradient(listOf(Color(0xFF49366E), Color(0xFF171522), Color(0xFF0D0C13))), RoundedCornerShape(28.dp)), contentAlignment = Alignment.Center) {
@@ -272,6 +276,63 @@ private fun VYORAApp() {
                             }
                         }
                         Text(when (repeatMode) { Player.REPEAT_MODE_ONE -> "Повтор трека"; Player.REPEAT_MODE_ALL -> "Повтор очереди"; else -> "Повтор выключен" }, color = TextMuted, fontSize = 10.sp)
+                    }
+                }
+                5 -> {
+                    val player = controller
+                    val queueItems = remember(player, queueVersion) {
+                        if (player == null) emptyList() else
+                            (0 until player.mediaItemCount).map { index -> player.getMediaItemAt(index) }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selectedTab = 4 }) {
+                            Icon(Icons.Default.SkipPrevious, contentDescription = "Назад", tint = TextPrimary)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Очередь", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text("${queueItems.size} треков", color = TextMuted, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = {
+                            player?.clearMediaItems()
+                            queueVersion++
+                        }, enabled = queueItems.isNotEmpty()) { Text("Очистить", color = Violet) }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    if (queueItems.isEmpty()) {
+                        Column(Modifier.fillMaxWidth().padding(top = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.QueueMusic, contentDescription = null, tint = Violet, modifier = Modifier.size(48.dp))
+                            Spacer(Modifier.height(14.dp))
+                            Text("Очередь пуста", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("Добавь музыку из медиатеки.", color = TextMuted, fontSize = 12.sp)
+                            Spacer(Modifier.height(16.dp))
+                            Button(onClick = { selectedTab = 3 }) { Text("Открыть медиатеку") }
+                        }
+                    } else {
+                        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(queueItems) { index, item ->
+                                val isCurrent = index == (player?.currentMediaItemIndex ?: -1)
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .background(if (isCurrent) Color(0xFF29213D) else SurfaceDark, RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            player?.seekToDefaultPosition(index)
+                                            player?.play()
+                                            selectedTab = 4
+                                        }.padding(13.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(Modifier.size(42.dp).background(Color(0xFF29213D), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                        Icon(if (isCurrent && isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = Violet)
+                                    }
+                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                        Text(item.mediaMetadata.title?.toString() ?: "Неизвестный трек", color = if (isCurrent) Violet else TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal)
+                                        Text(if (isCurrent) "Сейчас играет" else "Трек ${index + 1}", color = TextMuted, fontSize = 10.sp)
+                                    }
+                                    if (isCurrent) Text("NOW", color = Violet, fontSize = 9.sp, letterSpacing = 1.sp)
+                                }
+                            }
+                        }
                     }
                 }
                 3 -> {
