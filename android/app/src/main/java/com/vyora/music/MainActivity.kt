@@ -46,9 +46,15 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.room.Room
+import com.vyora.music.data.FavoriteEntity
+import com.vyora.music.data.ListeningHistoryEntity
+import com.vyora.music.data.TrackEntity
+import com.vyora.music.data.VYORADatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import com.google.common.util.concurrent.ListenableFuture
@@ -72,8 +78,17 @@ class MainActivity : ComponentActivity() {
 private fun VYORAApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    var tracks by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
-    var libraryLoaded by remember { mutableStateOf(false) }
+    val database = remember(context) {
+        Room.databaseBuilder(context.applicationContext, VYORADatabase::class.java, "vyora-library.db").build()
+    }
+    val dao = remember(database) { database.dao() }
+    val trackEntities by dao.observeTracks().collectAsState(initial = emptyList())
+    val favoriteEntities by dao.observeFavorites().collectAsState(initial = emptyList())
+    val favoriteUris = remember(favoriteEntities) { favoriteEntities.map { it.trackUri }.toSet() }
+    val tracks = remember(trackEntities) {
+        trackEntities.map { LocalTrack(Uri.parse(it.uri), it.title) }
+    }
+    val scope = rememberCoroutineScope()
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentTitle by remember { mutableStateOf("Ничего не воспроизводится") }
@@ -84,40 +99,31 @@ private fun VYORAApp() {
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     var queueVersion by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(context) {
-        val restored = withContext(Dispatchers.IO) {
-            runCatching {
-                val prefs = context.getSharedPreferences("vyora_library", android.content.Context.MODE_PRIVATE)
-                val raw = prefs.getString("tracks", "[]") ?: "[]"
-                val json = JSONArray(raw)
-                buildList {
-                    for (index in 0 until json.length()) {
-                        val item = json.optJSONObject(index) ?: continue
-                        val uriText = item.optString("uri")
-                        val title = item.optString("title")
-                        if (uriText.isNotBlank()) {
+    LaunchedEffect(database) {
+        withContext(Dispatchers.IO) {
+            val prefs = context.getSharedPreferences("vyora_library", android.content.Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("room_migration_v1", false)) {
+                val legacy = runCatching { JSONArray(prefs.getString("tracks", "[]") ?: "[]") }.getOrNull()
+                val imported = buildList {
+                    if (legacy != null) {
+                        for (index in 0 until legacy.length()) {
+                            val item = legacy.optJSONObject(index) ?: continue
+                            val uriText = item.optString("uri")
+                            if (uriText.isBlank()) continue
                             val uri = Uri.parse(uriText)
-                            val permission = context.contentResolver.persistedUriPermissions
+                            val hasPermission = context.contentResolver.persistedUriPermissions
                                 .any { it.uri == uri && it.isReadPermission }
-                            if (permission) add(LocalTrack(uri, title.ifBlank { queryDisplayName(context, uri) }))
+                            if (hasPermission) add(
+                                TrackEntity(
+                                    uri = uriText,
+                                    title = item.optString("title").ifBlank { queryDisplayName(context, uri) }
+                                )
+                            )
                         }
                     }
                 }
-            }.getOrDefault(emptyList())
-        }
-        tracks = restored
-        libraryLoaded = true
-    }
-
-    LaunchedEffect(tracks, libraryLoaded) {
-        if (libraryLoaded) {
-            withContext(Dispatchers.IO) {
-                val json = JSONArray()
-                tracks.forEach { track ->
-                    json.put(JSONObject().put("uri", track.uri.toString()).put("title", track.title))
-                }
-                context.getSharedPreferences("vyora_library", android.content.Context.MODE_PRIVATE)
-                    .edit().putString("tracks", json.toString()).apply()
+                if (imported.isNotEmpty()) dao.upsertTracks(imported)
+                prefs.edit().putBoolean("room_migration_v1", true).apply()
             }
         }
     }
@@ -149,6 +155,9 @@ private fun VYORAApp() {
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { queueVersion++ }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 queueVersion++
+                mediaItem?.mediaId?.takeIf { it.isNotBlank() }?.let { uri ->
+                    scope.launch { dao.addHistoryEntry(ListeningHistoryEntity(trackUri = uri)) }
+                }
                 currentTitle = mediaItem?.mediaMetadata?.title?.toString() ?: "Неизвестный трек"
                 currentIndex = player.currentMediaItemIndex
                 duration = player.duration.coerceAtLeast(0L)
@@ -165,7 +174,7 @@ private fun VYORAApp() {
         val player = controller
         if (player != null && tracks.isNotEmpty() && player.currentMediaItem == null) {
             player.setMediaItems(tracks.map { track ->
-                MediaItem.Builder().setUri(track.uri)
+                MediaItem.Builder().setUri(track.uri).setMediaId(track.uri.toString())
                     .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).build())
                     .build()
             })
@@ -195,7 +204,9 @@ private fun VYORAApp() {
         }
         if (imported.isNotEmpty()) {
             val updatedTracks = (tracks + imported).distinctBy { it.uri }
-            tracks = updatedTracks
+            scope.launch(Dispatchers.IO) {
+                dao.upsertTracks(imported.map { track -> TrackEntity(uri = track.uri.toString(), title = track.title) })
+            }
             val items = updatedTracks.map { track ->
                 MediaItem.Builder()
                     .setUri(track.uri)
@@ -359,7 +370,7 @@ private fun VYORAApp() {
                                         .clickable {
                                             controller?.let { player ->
                                                 player.setMediaItems(tracks.map { item ->
-                                                    MediaItem.Builder().setUri(item.uri)
+                                                    MediaItem.Builder().setUri(item.uri).setMediaId(item.uri.toString())
                                                         .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).build())
                                                         .build()
                                                 }, index, 0L)
@@ -373,6 +384,14 @@ private fun VYORAApp() {
                                         Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Violet)
                                     }
                                     Text(track.title, Modifier.weight(1f).padding(horizontal = 12.dp), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                                    IconButton(onClick = {
+                                        scope.launch {
+                                            if (track.uri.toString() in favoriteUris) dao.removeFavorite(track.uri.toString())
+                                            else dao.addFavorite(FavoriteEntity(trackUri = track.uri.toString()))
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.FavoriteBorder, contentDescription = "В избранное", tint = if (track.uri.toString() in favoriteUris) Violet else TextMuted)
+                                    }
                                     Icon(Icons.Default.PlayArrow, contentDescription = "Воспроизвести", tint = Violet)
                                 }
                             }
