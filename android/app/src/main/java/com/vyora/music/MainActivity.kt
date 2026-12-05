@@ -5,6 +5,7 @@ import com.vyora.music.ui.VYORAGlassPanel
 
 import android.content.ComponentName
 import android.database.Cursor
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -15,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +44,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +57,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.room.Room
+import com.vyora.music.data.AudioMetadataExtractor
 import com.vyora.music.data.FavoriteEntity
 import com.vyora.music.data.ListeningHistoryEntity
 import com.vyora.music.data.PlaylistEntity
@@ -75,7 +79,14 @@ private val Violet = Color(0xFF9B7CFF)
 private val TextPrimary = Color(0xFFF6F3FF)
 private val TextMuted = Color(0xFF9994A8)
 
-private data class LocalTrack(val uri: Uri, val title: String)
+private data class LocalTrack(
+    val uri: Uri,
+    val title: String,
+    val artist: String = "",
+    val album: String = "",
+    val durationMs: Long = 0L,
+    val artworkPath: String? = null
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,7 +100,9 @@ private fun VYORAApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     val database = remember(context) {
-        Room.databaseBuilder(context.applicationContext, VYORADatabase::class.java, "vyora-library.db").build()
+        Room.databaseBuilder(context.applicationContext, VYORADatabase::class.java, "vyora-library.db")
+            .addMigrations(VYORADatabase.MIGRATION_1_2)
+            .build()
     }
     val dao = remember(database) { database.dao() }
     val trackEntities by dao.observeTracks().collectAsState(initial = emptyList())
@@ -105,9 +118,19 @@ private fun VYORAApp() {
     var playlistName by remember { mutableStateOf("") }
     var addTrackUri by remember { mutableStateOf<String?>(null) }
     val tracks = remember(trackEntities) {
-        trackEntities.map { LocalTrack(Uri.parse(it.uri), it.title) }
+        trackEntities.map { LocalTrack(Uri.parse(it.uri), it.title, it.artist, it.album, it.durationMs, it.artworkPath) }
     }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(trackEntities) {
+        val needsMetadata = trackEntities.filter {
+            it.artist.isBlank() && it.album.isBlank() && it.durationMs == 0L && it.artworkPath == null
+        }
+        needsMetadata.forEach { track ->
+            val metadata = AudioMetadataExtractor.extract(context, Uri.parse(track.uri), track.title)
+            dao.updateTrackMetadata(track.uri, metadata.title, metadata.artist, metadata.album, metadata.durationMs, metadata.artworkPath)
+        }
+    }
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentTitle by remember { mutableStateOf("Ничего не воспроизводится") }
@@ -194,7 +217,7 @@ private fun VYORAApp() {
         if (player != null && tracks.isNotEmpty() && player.currentMediaItem == null) {
             player.setMediaItems(tracks.map { track ->
                 MediaItem.Builder().setUri(track.uri).setMediaId(track.uri.toString())
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).build())
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album).build())
                     .build()
             })
             player.prepare()
@@ -222,10 +245,21 @@ private fun VYORAApp() {
             LocalTrack(uri, queryDisplayName(context, uri))
         }
         if (imported.isNotEmpty()) {
-            val updatedTracks = (tracks + imported).distinctBy { it.uri }
-            scope.launch(Dispatchers.IO) {
-                dao.upsertTracks(imported.map { track -> TrackEntity(uri = track.uri.toString(), title = track.title) })
+            scope.launch {
+                val enriched = imported.map { track ->
+                    val metadata = AudioMetadataExtractor.extract(context, track.uri, track.title)
+                    TrackEntity(
+                        uri = track.uri.toString(),
+                        title = metadata.title,
+                        artist = metadata.artist,
+                        album = metadata.album,
+                        durationMs = metadata.durationMs,
+                        artworkPath = metadata.artworkPath
+                    )
+                }
+                withContext(Dispatchers.IO) { dao.upsertTracks(enriched) }
             }
+            val updatedTracks = (tracks + imported).distinctBy { it.uri }
             val items = updatedTracks.map { track ->
                 MediaItem.Builder()
                     .setUri(track.uri)
@@ -271,7 +305,7 @@ private fun VYORAApp() {
                         itemsIndexed(favoriteTracks, key = { _, track -> track.uri.toString() }) { _, track ->
                             Row(Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(16.dp)).clickable {
                                 controller?.let { player ->
-                                    player.setMediaItems(favoriteTracks.map { item -> MediaItem.Builder().setUri(item.uri).setMediaId(item.uri.toString()).setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).build()).build() })
+                                    player.setMediaItems(favoriteTracks.map { item -> MediaItem.Builder().setUri(item.uri).setMediaId(item.uri.toString()).setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).setArtist(item.artist).setAlbumTitle(item.album).build()).build() })
                                     player.prepare(); player.play(); selectedTab = 4
                                 }
                             }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -509,10 +543,14 @@ private fun VYORAApp() {
                                         }.padding(13.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(Modifier.size(44.dp).background(Color(0xFF29213D), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Violet)
+                                    TrackArtwork(track.artworkPath, Modifier.size(48.dp))
+                                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                        Text(track.title, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+                                        Text(
+                                            listOf(track.artist.ifBlank { "Неизвестный исполнитель" }, if (track.durationMs > 0L) formatTime(track.durationMs) else null).filterNotNull().joinToString(" · "),
+                                            color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp
+                                        )
                                     }
-                                    Text(track.title, Modifier.weight(1f).padding(horizontal = 12.dp), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
                                     IconButton(onClick = { addTrackUri = track.uri.toString() }) {
                                         Icon(Icons.Default.PlaylistAdd, contentDescription = "Добавить в плейлист", tint = TextMuted)
                                     }
@@ -654,6 +692,20 @@ private fun VYORAApp() {
     }
 
 }
+}
+
+@Composable
+private fun TrackArtwork(path: String?, modifier: Modifier = Modifier) {
+    val bitmap = remember(path) {
+        path?.let { runCatching { BitmapFactory.decodeFile(it)?.asImageBitmap() }.getOrNull() }
+    }
+    if (bitmap != null) {
+        Image(bitmap = bitmap, contentDescription = "Обложка альбома", modifier = modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+    } else {
+        Box(modifier.background(Color(0xFF29213D), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Violet)
+        }
+    }
 }
 
 @Composable
