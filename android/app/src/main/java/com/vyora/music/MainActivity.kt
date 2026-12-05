@@ -1,5 +1,8 @@
 package com.vyora.music
 
+import com.vyora.music.ui.VYORAGlassRoot
+import com.vyora.music.ui.VYORAGlassPanel
+
 import android.content.ComponentName
 import android.database.Cursor
 import android.net.Uri
@@ -236,6 +239,7 @@ private fun VYORAApp() {
         }
     }
 
+    VYORAGlassRoot {
     Surface(Modifier.fillMaxSize(), color = Background, contentColor = TextPrimary) {
         Column(Modifier.fillMaxSize().background(Background).padding(horizontal = 18.dp)) {
             Row(
@@ -534,11 +538,8 @@ private fun VYORAApp() {
                     FilledTonalButton(onClick = { importAudio.launch(arrayOf("audio/*")) }) { Text("Добавить музыку с устройства") }
                 }
                 else -> {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .background(Brush.linearGradient(listOf(Color(0xFF30234F), Color(0xFF171522), Color(0xFF111119))), RoundedCornerShape(26.dp))
-                            .padding(22.dp)
-                    ) {
+                    VYORAGlassPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(22.dp)) {
                         Text("ТВОЯ МУЗЫКА — ТВОЁ ПРОСТРАНСТВО", color = Color(0xFFC9B9FF), fontSize = 10.sp, letterSpacing = 1.2.sp)
                         Spacer(Modifier.height(12.dp))
                         Text("Слушай своё.\nОткрывай новое.", color = TextPrimary, fontSize = 29.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
@@ -566,14 +567,18 @@ private fun VYORAApp() {
                         Spacer(Modifier.height(12.dp))
                         Text("Добавлено треков: ${tracks.size}", color = TextMuted, fontSize = 12.sp)
                     }
+                    }
                 }
             }
 
             Spacer(Modifier.weight(1f, fill = false))
             if (controller != null && (currentIndex >= 0 || isPlaying)) {
+                VYORAGlassPanel(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clickable { selectedTab = 4 },
+                    shape = RoundedCornerShape(17.dp)
+                ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .background(Color(0xFF211B30), RoundedCornerShape(17.dp)).clickable { selectedTab = 4 }.padding(horizontal = 12.dp, vertical = 9.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -587,10 +592,12 @@ private fun VYORAApp() {
                         Icon(Icons.Default.SkipNext, contentDescription = "Следующий трек", tint = TextPrimary)
                     }
                 }
+                }
             }
             Spacer(Modifier.height(10.dp))
+            VYORAGlassPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(21.dp)) {
             Row(
-                Modifier.fillMaxWidth().background(SurfaceDark, RoundedCornerShape(21.dp)).padding(vertical = 11.dp, horizontal = 5.dp),
+                Modifier.fillMaxWidth().padding(vertical = 11.dp, horizontal = 5.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -604,6 +611,7 @@ private fun VYORAApp() {
             }
             Spacer(Modifier.height(10.dp))
         }
+    }
     }
     if (showCreatePlaylist) {
         AlertDialog(
