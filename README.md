@@ -1,94 +1,100 @@
 # VYORA
 
-**Music without limits.**
+**Музыка без ограничений.**
 
-VYORA — Android-first music discovery and playback app with synchronized lyrics, rich metadata, album artwork, playlists, and a premium dark Liquid Glass interface.
+VYORA — Android-приложение для поиска и прослушивания музыки, просмотра текстов песен и управления собственной музыкальной библиотекой. Проект ориентирован на быстрый запуск, отзывчивый интерфейс и воспроизведение без зависаний при сетевых операциях.
 
-> Project version: `0.0.1`  
-> Status: foundation / planning  
-> Primary branch: `main`
+> Версия: `0.0.1`  
+> Платформа: Android  
+> Основная ветка: `main`  
+> Состояние: начальная реализация
 
-## Product principles
+## Возможности проекта
 
-- Discover music through permitted catalog APIs and provider-supported playback paths.
-- Never bypass DRM, paywalls, access controls, or provider restrictions.
-- Show synchronized lyrics when licensed or otherwise lawfully available; fall back to plain lyrics or a clear unavailable state.
-- Keep provider integrations modular so sources can be added or replaced independently.
-- Separate metadata discovery from audio playback: finding a track does not imply that its audio stream is available for playback.
+- Главный экран с подборками и недавно прослушанными треками.
+- Поиск композиций, исполнителей, альбомов и плейлистов.
+- Обложки и метаданные музыкальных релизов.
+- Обычные и синхронизированные тексты песен.
+- Подсветка текущей строки текста.
+- Очередь воспроизведения, перемешивание и повтор.
+- Избранное, плейлисты и история прослушивания.
+- Воспроизведение локальных аудиофайлов.
+- Фоновое воспроизведение, уведомление и управление с экрана блокировки.
+- Эквалайзер и дополнительные DSP-эффекты по мере развития проекта.
+- Русский и английский языки.
 
-## Planned features
+## Технологии и производительность
 
-- Home feed with recently played items, curated collections, and recommendations.
-- Search for tracks, artists, albums, and playlists.
-- Track details with artwork, credits, release metadata, and lyrics.
-- Synchronized line-by-line lyrics where timestamped data is available.
-- Queue, shuffle, repeat, favorites, and user playlists.
-- Playback history and local audio library.
-- Background playback, media notification, lock-screen controls, and headset actions.
-- Equalizer and crossfade where supported by the device and playback engine.
-- Offline cache only for local files or content whose provider explicitly permits downloads.
-- Russian and English localization.
+VYORA использует нативный Android-стек. Это позволяет не добавлять тяжёлый кроссплатформенный runtime и получать быстрый доступ к системным возможностям Android.
 
-## Technology direction
+| Область | Технология |
+|---|---|
+| Язык Android-приложения | Kotlin |
+| Интерфейс | Jetpack Compose + Material 3 |
+| Аудиоплеер | AndroidX Media3 / ExoPlayer |
+| Фоновое воспроизведение | MediaSessionService |
+| Асинхронность | Kotlin Coroutines + Flow |
+| Локальные данные | Room / SQLite |
+| HTTP | OkHttp |
+| Низкоуровневая обработка звука | C++ / Oboe — для DSP-модулей, если это даст измеримый выигрыш |
+| Backend | Go |
+| Сборка | Gradle, GitHub Actions |
 
-### Android
+### Почему не всё на C++
 
-- Kotlin
-- Jetpack Compose + Material 3, with a custom VYORA design system
-- AndroidX Media3 for playback and media sessions
-- Room for local library, queue, and cached metadata
-- DataStore for preferences
-- Coroutines + Flow
-- Hilt for dependency injection
+C++ полезен для специализированной обработки аудиосигнала, но не ускоряет автоматически сеть, интерфейс или декодирование всех форматов. Основной плеер использует Media3 и аппаратно оптимизированные декодеры Android. C++ будет подключаться точечно — например, для собственного эквалайзера или DSP — после профилирования.
 
-### Backend (introduced when needed)
+### Принципы отсутствия задержек
 
-- Kotlin/Ktor or Go HTTP API (final choice after the first vertical slice)
-- PostgreSQL for accounts, playlists, and user library synchronization
-- Redis only when caching or job coordination demonstrably needs it
-- Provider adapters for catalog search, artwork, and lyrics metadata
+- Не выполнять сетевые запросы на главном потоке.
+- Запускать воспроизведение независимо от загрузки обложек и текстов.
+- Кэшировать метаданные и результаты поиска с контролем актуальности.
+- Не загружать большие изображения в UI-потоке.
+- Использовать пагинацию каталога и отмену устаревших поисковых запросов.
+- Не блокировать аудиопоток операциями БД, сетью или логированием.
+- Измерять время запуска, пропуски кадров и задержки аудио на реальных устройствах.
 
-## Architecture
+## Источники музыки и права
+
+Подключение источника не означает автоматического права воспроизводить его аудио. Для каждого провайдера отдельно проверяются API, доступность по регионам, авторизация, лицензии, атрибуция, лимиты и правила кэширования.
+
+Приложение не будет обходить DRM, платный доступ, ограничения регионов или технические меры защиты. Если источник предоставляет только метаданные, VYORA покажет информацию о треке, но не будет выдавать её за доступный аудиопоток.
+
+Для текстов песен используются только законно доступные данные. Если синхронизированный текст отсутствует, приложение покажет обычный текст или понятное сообщение о недоступности.
+
+## Структура проекта
 
 ```text
 android/
-  app/                 # Application shell and navigation
-  core/designsystem/   # Colors, typography, shapes, components
-  core/model/          # Shared domain models
-  core/network/        # HTTP client and API contracts
-  core/database/       # Room database
-  core/player/         # Media3 playback and media session
-  feature/home/        # Home and recommendations
-  feature/search/      # Catalog search
-  feature/lyrics/      # Lyrics view and synchronization
-  feature/library/     # Favorites, playlists, history, local files
-  feature/settings/    # Preferences and localization
-backend/               # Optional account and sync API
-  api/
-  providers/
-  domain/
-docs/                  # Architecture decisions, API contracts, design specs
+  app/
+    src/main/
+      java/com/vyora/music/
+        MainActivity.kt
+        playback/
+          VYORAPlaybackService.kt
+      res/
+    build.gradle.kts
+  build.gradle.kts
+  settings.gradle.kts
+  gradle.properties
+docs/
+  DESIGN.md
+  PERFORMANCE.md
+  PROVIDERS.md
+.github/
+  workflows/
+    android.yml
 ```
 
-## Initial milestones
+## Этапы разработки
 
-1. **Foundation:** Android project, build configuration, design tokens, navigation shell.
-2. **Playback vertical slice:** local audio import, Media3 playback, queue, background controls.
-3. **Discovery:** provider adapter interface, metadata search, artwork lookup, attribution and provider-specific availability states.
-4. **Lyrics:** plain and timestamped lyrics, synchronization, language fallback.
-5. **Library:** favorites, playlists, history, persistence.
-6. **Polish:** accessibility, localization, performance, testing, release pipeline.
+1. **Основа Android:** Gradle, приложение, навигация и дизайн-система.
+2. **Плеер:** Media3, локальные файлы, очередь и фоновое воспроизведение.
+3. **Каталог:** адаптеры музыкальных провайдеров, поиск и метаданные.
+4. **Тексты:** обычные и синхронизированные тексты, перевод и прокрутка.
+5. **Библиотека:** избранное, плейлисты и история.
+6. **Оптимизация:** профилирование, тестирование на устройствах и выпуск APK.
 
-## Provider integration requirements
+## Текущий статус
 
-Every provider adapter must document:
-
-- Supported regions and authentication requirements.
-- Whether it provides metadata, artwork, lyrics, audio playback, or downloads.
-- Attribution and caching requirements.
-- Rate limits, terms, and licensing constraints.
-- Failure behavior and user-facing availability states.
-
-## Development status
-
-This repository currently contains the product foundation. No production audio catalog or streaming capability is claimed until a provider integration is implemented and verified.
+В репозитории создаётся базовая Android-реализация. Наличие интерфейса или адаптера провайдера само по себе не означает, что каталог или потоковое воспроизведение уже подключены. Реально работающие источники будут отмечаться отдельно после проверки интеграции.
