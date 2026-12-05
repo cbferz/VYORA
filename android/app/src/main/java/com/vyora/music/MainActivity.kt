@@ -654,6 +654,7 @@ private fun VYORAApp() {
     }
 
 }
+}
 
 @Composable
 private fun EmptyLibrary(onImport: () -> Unit) {
