@@ -210,6 +210,7 @@ private fun VYORAApp() {
             val items = updatedTracks.map { track ->
                 MediaItem.Builder()
                     .setUri(track.uri)
+                    .setMediaId(track.uri.toString())
                     .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).build())
                     .build()
             }
