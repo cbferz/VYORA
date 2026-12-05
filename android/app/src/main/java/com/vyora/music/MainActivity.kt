@@ -42,7 +42,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import com.google.common.util.concurrent.ListenableFuture
 
 private val Background = Color(0xFF09090E)
@@ -65,12 +69,51 @@ private fun VYORAApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var tracks by remember { mutableStateOf<List<LocalTrack>>(emptyList()) }
+    var libraryLoaded by remember { mutableStateOf(false) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentTitle by remember { mutableStateOf("Ничего не воспроизводится") }
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var currentIndex by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(context) {
+        val restored = withContext(Dispatchers.IO) {
+            runCatching {
+                val prefs = context.getSharedPreferences("vyora_library", android.content.Context.MODE_PRIVATE)
+                val raw = prefs.getString("tracks", "[]") ?: "[]"
+                val json = JSONArray(raw)
+                buildList {
+                    for (index in 0 until json.length()) {
+                        val item = json.optJSONObject(index) ?: continue
+                        val uriText = item.optString("uri")
+                        val title = item.optString("title")
+                        if (uriText.isNotBlank()) {
+                            val uri = Uri.parse(uriText)
+                            val permission = context.contentResolver.persistedUriPermissions
+                                .any { it.uri == uri && it.isReadPermission }
+                            if (permission) add(LocalTrack(uri, title.ifBlank { queryDisplayName(context, uri) }))
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+        tracks = restored
+        libraryLoaded = true
+    }
+
+    LaunchedEffect(tracks, libraryLoaded) {
+        if (libraryLoaded) {
+            withContext(Dispatchers.IO) {
+                val json = JSONArray()
+                tracks.forEach { track ->
+                    json.put(JSONObject().put("uri", track.uri.toString()).put("title", track.title))
+                }
+                context.getSharedPreferences("vyora_library", android.content.Context.MODE_PRIVATE)
+                    .edit().putString("tracks", json.toString()).apply()
+            }
+        }
+    }
 
     DisposableEffect(context) {
         val token = SessionToken(context, ComponentName(context, com.vyora.music.playback.VYORAPlaybackService::class.java))
