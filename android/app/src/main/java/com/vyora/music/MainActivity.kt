@@ -43,7 +43,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.delay
-import java.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.ListenableFuture
 
 private val Background = Color(0xFF09090E)
 private val SurfaceDark = Color(0xFF15141D)
