@@ -6,7 +6,7 @@ plugins {
 }
 android {
     namespace = "com.vyora.music"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.vyora.music"
         minSdk = 26
@@ -33,9 +33,10 @@ android {
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.05.00")
+    val composeBom = platform("androidx.compose:compose-bom:2025.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
+    implementation("io.github.kyant0:backdrop:1.0.0")
     implementation("androidx.room:room-runtime:2.7.2")
     implementation("androidx.room:room-ktx:2.7.2")
     kapt("androidx.room:room-compiler:2.7.2")
