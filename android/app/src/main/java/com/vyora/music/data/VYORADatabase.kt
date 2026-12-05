@@ -9,6 +9,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
 
@@ -128,4 +130,12 @@ interface VYORADao {
 )
 abstract class VYORADatabase : RoomDatabase() {
     abstract fun dao(): VYORADao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN artworkPath TEXT")
+            }
+        }
+    }
 }
