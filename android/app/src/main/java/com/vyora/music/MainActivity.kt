@@ -1,6 +1,9 @@
 package com.vyora.music
 
 import com.vyora.music.ui.VYORAGlassRoot
+import com.vyora.music.catalog.CatalogTrack
+import com.vyora.music.catalog.JamendoCatalog
+import coil.compose.AsyncImage
 import com.vyora.music.ui.VYORAGlassPanel
 
 import android.content.ComponentName
@@ -121,6 +124,39 @@ private fun VYORAApp() {
         trackEntities.map { LocalTrack(Uri.parse(it.uri), it.title, it.artist, it.album, it.durationMs, it.artworkPath) }
     }
     val scope = rememberCoroutineScope()
+    val catalogPrefs = remember(context) {
+        context.getSharedPreferences("vyora_catalog", android.content.Context.MODE_PRIVATE)
+    }
+    var jamendoClientId by remember { mutableStateOf(catalogPrefs.getString("client_id", JamendoCatalog.TEST_CLIENT_ID) ?: JamendoCatalog.TEST_CLIENT_ID) }
+    var catalogQuery by remember { mutableStateOf("") }
+    var catalogTracks by remember { mutableStateOf<List<CatalogTrack>>(emptyList()) }
+    var catalogLoading by remember { mutableStateOf(false) }
+    var catalogError by remember { mutableStateOf<String?>(null) }
+    var catalogSearched by remember { mutableStateOf(false) }
+
+    fun searchCatalog(query: String = catalogQuery) {
+        if (query.isBlank()) {
+            catalogError = "Введи название трека или исполнителя."
+            return
+        }
+        catalogLoading = true
+        catalogError = null
+        catalogSearched = true
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    JamendoCatalog.search(query, jamendoClientId)
+                }
+            }.onSuccess { results ->
+                catalogTracks = results
+                if (results.isEmpty()) catalogError = "Ничего не найдено. Попробуй другой запрос."
+            }.onFailure { error ->
+                catalogTracks = emptyList()
+                catalogError = error.message ?: "Не удалось загрузить каталог."
+            }
+            catalogLoading = false
+        }
+    }
 
     LaunchedEffect(trackEntities) {
         val needsMetadata = trackEntities.filter {
@@ -578,11 +614,134 @@ private fun VYORAApp() {
                     }
                 }
                 2 -> {
-                    Text("Поиск", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("Онлайн-каталог", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("Jamendo · независимая музыка", color = TextMuted, fontSize = 12.sp)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = catalogQuery,
+                        onValueChange = { catalogQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Трек или исполнитель") },
+                        placeholder = { Text("Например, electronic, ambient…") },
+                        trailingIcon = {
+                            IconButton(onClick = { searchCatalog() }, enabled = !catalogLoading) {
+                                Icon(Icons.Default.Search, contentDescription = "Искать", tint = Violet)
+                            }
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Violet,
+                            unfocusedBorderColor = Color(0xFF393442),
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedLabelColor = Violet,
+                            unfocusedLabelColor = TextMuted,
+                            cursorColor = Violet
+                        )
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = jamendoClientId,
+                        onValueChange = {
+                            jamendoClientId = it
+                            catalogPrefs.edit().putString("client_id", it).apply()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Jamendo Client ID") },
+                        supportingText = { Text("Тестовый ID уже заполнен. Для публикации укажи собственный ID.", color = TextMuted) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Violet,
+                            unfocusedBorderColor = Color(0xFF393442),
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            focusedLabelColor = Violet,
+                            unfocusedLabelColor = TextMuted
+                        )
+                    )
                     Spacer(Modifier.height(10.dp))
-                    Text("Онлайн-каталог подключим следующим этапом. Сейчас можно импортировать аудио с устройства.", color = TextMuted, fontSize = 14.sp)
-                    Spacer(Modifier.height(18.dp))
-                    FilledTonalButton(onClick = { importAudio.launch(arrayOf("audio/*")) }) { Text("Добавить музыку с устройства") }
+                    FilledTonalButton(
+                        onClick = { searchCatalog() },
+                        enabled = !catalogLoading && catalogQuery.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (catalogLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Ищем…")
+                        } else {
+                            Icon(Icons.Default.Search, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Найти музыку")
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("КАТАЛОГ JAMENDO", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Spacer(Modifier.height(8.dp))
+                    if (catalogError != null) {
+                        Text(catalogError!!, color = if (catalogSearched) Color(0xFFFFB4AB) else TextMuted, fontSize = 12.sp)
+                    }
+                    if (catalogTracks.isNotEmpty()) {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f, fill = false),
+                            contentPadding = PaddingValues(bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            itemsIndexed(catalogTracks, key = { _, track -> track.id }) { _, track ->
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .background(SurfaceDark, RoundedCornerShape(17.dp))
+                                        .clickable {
+                                            val item = MediaItem.Builder()
+                                                .setUri(track.streamUrl)
+                                                .setMediaId("jamendo:${track.id}")
+                                                .setMediaMetadata(
+                                                    MediaMetadata.Builder()
+                                                        .setTitle(track.title)
+                                                        .setArtist(track.artist)
+                                                        .setAlbumTitle(track.album)
+                                                        .setArtworkUri(track.artworkUrl?.let(Uri::parse))
+                                                        .build()
+                                                ).build()
+                                            controller?.setMediaItem(item)
+                                            controller?.prepare()
+                                            controller?.play()
+                                            selectedTab = 4
+                                        }
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AsyncImage(
+                                        model = track.artworkUrl,
+                                        contentDescription = "Обложка ${track.title}",
+                                        modifier = Modifier.size(54.dp).background(Color(0xFF29213D), RoundedCornerShape(12.dp))
+                                    )
+                                    Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
+                                        Text(track.title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(track.artist, color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${formatTime(track.durationSeconds * 1000L)} · Jamendo",
+                                            color = Violet,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    Icon(Icons.Default.PlayArrow, contentDescription = "Слушать", tint = Violet)
+                                }
+                                track.licenseUrl?.let { license ->
+                                    Text(
+                                        "Лицензия: ${license.substringAfterLast('/').ifBlank { "Creative Commons" }}",
+                                        modifier = Modifier.padding(start = 66.dp, top = 2.dp),
+                                        color = TextMuted,
+                                        fontSize = 9.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    } else if (!catalogLoading && !catalogSearched && catalogError == null) {
+                        Text("Ищи треки и запускай воспроизведение прямо из каталога. Потоковое аудио загружается с серверов Jamendo.", color = TextMuted, fontSize = 13.sp)
+                    }
+                    Text("Источник: Jamendo. Условия лицензии каждого трека определяет автор.", color = TextMuted, fontSize = 9.sp)
                 }
                 else -> {
                     VYORAGlassPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
