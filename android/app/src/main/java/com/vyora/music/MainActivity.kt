@@ -31,6 +31,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -721,11 +722,10 @@ private fun VYORAApp() {
                 6, 7, 8 -> 3
                 else -> 2
             }
-            val navWidth by animateDpAsState(if (navCollapsed) 236.dp else 1000.dp, spring(dampingRatio = 0.86f, stiffness = 420f), label = "navigation-width")
             val navHeight by animateDpAsState(if (navCollapsed) 50.dp else 58.dp, spring(dampingRatio = 0.82f, stiffness = 480f), label = "navigation-height")
             val labelAlpha by animateFloatAsState(if (navCollapsed) 0f else 1f, spring(dampingRatio = 0.9f, stiffness = 500f), label = "navigation-label-alpha")
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val capsuleWidth = if (navCollapsed) navWidth else maxWidth
+                val capsuleWidth by animateDpAsState(if (navCollapsed) 236.dp else maxWidth, spring(dampingRatio = 0.86f, stiffness = 420f), label = "navigation-width")
                 VYORAGlassPanel(Modifier.width(capsuleWidth), RoundedCornerShape(28.dp)) {
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
                         val tabWidth = maxWidth / navItems.size
