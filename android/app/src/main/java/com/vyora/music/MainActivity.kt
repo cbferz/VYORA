@@ -2,7 +2,7 @@ package com.vyora.music
 
 import com.vyora.music.ui.VYORAGlassRoot
 import com.vyora.music.catalog.CatalogTrack
-import com.vyora.music.catalog.JamendoCatalog
+import com.vyora.music.catalog.InternetArchiveCatalog
 import coil.compose.AsyncImage
 import com.vyora.music.ui.VYORAGlassPanel
 
@@ -124,10 +124,6 @@ private fun VYORAApp() {
         trackEntities.map { LocalTrack(Uri.parse(it.uri), it.title, it.artist, it.album, it.durationMs, it.artworkPath) }
     }
     val scope = rememberCoroutineScope()
-    val catalogPrefs = remember(context) {
-        context.getSharedPreferences("vyora_catalog", android.content.Context.MODE_PRIVATE)
-    }
-    var jamendoClientId by remember { mutableStateOf(catalogPrefs.getString("client_id", JamendoCatalog.TEST_CLIENT_ID) ?: JamendoCatalog.TEST_CLIENT_ID) }
     var catalogQuery by remember { mutableStateOf("") }
     var catalogTracks by remember { mutableStateOf<List<CatalogTrack>>(emptyList()) }
     var catalogLoading by remember { mutableStateOf(false) }
@@ -145,7 +141,7 @@ private fun VYORAApp() {
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    JamendoCatalog.search(query, jamendoClientId)
+                    InternetArchiveCatalog.search(query)
                 }
             }.onSuccess { results ->
                 catalogTracks = results
@@ -615,7 +611,7 @@ private fun VYORAApp() {
                 }
                 2 -> {
                     Text("Онлайн-каталог", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("Jamendo · независимая музыка", color = TextMuted, fontSize = 12.sp)
+                    Text("Internet Archive · открытая аудиоколлекция", color = TextMuted, fontSize = 12.sp)
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = catalogQuery,
@@ -640,26 +636,6 @@ private fun VYORAApp() {
                         )
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = jamendoClientId,
-                        onValueChange = {
-                            jamendoClientId = it
-                            catalogPrefs.edit().putString("client_id", it).apply()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Jamendo Client ID") },
-                        supportingText = { Text("Тестовый ID уже заполнен. Для публикации укажи собственный ID.", color = TextMuted) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Violet,
-                            unfocusedBorderColor = Color(0xFF393442),
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedLabelColor = Violet,
-                            unfocusedLabelColor = TextMuted
-                        )
-                    )
-                    Spacer(Modifier.height(10.dp))
                     FilledTonalButton(
                         onClick = { searchCatalog() },
                         enabled = !catalogLoading && catalogQuery.isNotBlank(),
@@ -676,7 +652,7 @@ private fun VYORAApp() {
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("КАТАЛОГ JAMENDO", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                    Text("ПОИСК В INTERNET ARCHIVE", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
                     Spacer(Modifier.height(8.dp))
                     if (catalogError != null) {
                         Text(catalogError!!, color = if (catalogSearched) Color(0xFFFFB4AB) else TextMuted, fontSize = 12.sp)
@@ -694,7 +670,7 @@ private fun VYORAApp() {
                                         .clickable {
                                             val item = MediaItem.Builder()
                                                 .setUri(track.streamUrl)
-                                                .setMediaId("jamendo:${track.id}")
+                                                .setMediaId("archive:${track.id}")
                                                 .setMediaMetadata(
                                                     MediaMetadata.Builder()
                                                         .setTitle(track.title)
@@ -720,7 +696,7 @@ private fun VYORAApp() {
                                         Text(track.title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(track.artist, color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            "${formatTime(track.durationSeconds * 1000L)} · Jamendo",
+                                            "${if (track.durationSeconds > 0) formatTime(track.durationSeconds * 1000L) else "Аудиозапись"} · Archive.org",
                                             color = Violet,
                                             fontSize = 10.sp
                                         )
@@ -739,9 +715,9 @@ private fun VYORAApp() {
                             }
                         }
                     } else if (!catalogLoading && !catalogSearched && catalogError == null) {
-                        Text("Ищи треки и запускай воспроизведение прямо из каталога. Потоковое аудио загружается с серверов Jamendo.", color = TextMuted, fontSize = 13.sp)
+                        Text("Ищи треки и запускай воспроизведение прямо из каталога. Аудио открывается из Internet Archive; поиск не требует ключа.", color = TextMuted, fontSize = 13.sp)
                     }
-                    Text("Источник: Jamendo. Условия лицензии каждого трека определяет автор.", color = TextMuted, fontSize = 9.sp)
+                    Text("Показаны материалы с указанной лицензией Creative Commons или Public Domain. Проверь условия на странице записи.", color = TextMuted, fontSize = 9.sp)
                 }
                 else -> {
                     VYORAGlassPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
