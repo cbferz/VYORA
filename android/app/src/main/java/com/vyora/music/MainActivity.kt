@@ -23,6 +23,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -107,6 +112,16 @@ class MainActivity : ComponentActivity() {
 private fun VYORAApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
+    var navCollapsed by remember { mutableStateOf(false) }
+    val navScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -3f) navCollapsed = true
+                else if (available.y > 3f) navCollapsed = false
+                return Offset.Zero
+            }
+        }
+    }
     val database = remember(context) {
         Room.databaseBuilder(context.applicationContext, VYORADatabase::class.java, "vyora-library.db")
             .addMigrations(VYORADatabase.MIGRATION_1_2)
@@ -148,6 +163,10 @@ private fun VYORAApp() {
                     }
                     return true
                 }
+            }
+            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                if (scrollY > oldScrollY + 2) navCollapsed = true
+                else if (scrollY < oldScrollY - 2) navCollapsed = false
             }
             loadUrl("https://rus.hitmos.fm/")
         }
@@ -318,7 +337,7 @@ private fun VYORAApp() {
 
     VYORAGlassRoot {
     Surface(Modifier.fillMaxSize(), color = Background, contentColor = TextPrimary) {
-        Column(Modifier.fillMaxSize().background(Background).padding(horizontal = 18.dp)) {
+        Column(Modifier.fillMaxSize().background(Background).padding(horizontal = 18.dp).nestedScroll(navScrollConnection)) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -702,51 +721,23 @@ private fun VYORAApp() {
                 6, 7, 8 -> 3
                 else -> 2
             }
-            VYORAGlassPanel(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp)
-            ) {
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
-                    val tabWidth = maxWidth / navItems.size
-                    val indicatorWidth = tabWidth * 0.72f
-                    val indicatorOffset by animateDpAsState(
-                        targetValue = tabWidth * activeNavIndex + (tabWidth - indicatorWidth) / 2,
-                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
-                        label = "navigation-indicator"
-                    )
-                    Box(
-                        Modifier.offset(x = indicatorOffset)
-                            .width(indicatorWidth)
-                            .height(46.dp)
-                            .align(Alignment.CenterStart)
-                            .background(Violet.copy(alpha = 0.17f), RoundedCornerShape(24.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
-                    )
-                    Row(
-                        Modifier.fillMaxWidth().height(54.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        navItems.forEachIndexed { index, item ->
-                            Column(
-                                Modifier.weight(1f).fillMaxHeight()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .clickable { selectedTab = item.third }
-                                    .padding(vertical = 5.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    item.second,
-                                    contentDescription = item.first,
-                                    tint = if (activeNavIndex == index) Violet else TextMuted,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                                Text(
-                                    item.first,
-                                    color = if (activeNavIndex == index) TextPrimary else TextMuted,
-                                    fontSize = 9.sp,
-                                    maxLines = 1
-                                )
+            val navWidth by animateDpAsState(if (navCollapsed) 236.dp else 1000.dp, spring(dampingRatio = 0.86f, stiffness = 420f), label = "navigation-width")
+            val navHeight by animateDpAsState(if (navCollapsed) 50.dp else 58.dp, spring(dampingRatio = 0.82f, stiffness = 480f), label = "navigation-height")
+            val labelAlpha by animateFloatAsState(if (navCollapsed) 0f else 1f, spring(dampingRatio = 0.9f, stiffness = 500f), label = "navigation-label-alpha")
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val capsuleWidth = if (navCollapsed) navWidth else maxWidth
+                VYORAGlassPanel(Modifier.width(capsuleWidth), RoundedCornerShape(28.dp)) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
+                        val tabWidth = maxWidth / navItems.size
+                        val indicatorWidth = tabWidth * 0.72f
+                        val indicatorOffset by animateDpAsState(tabWidth * activeNavIndex + (tabWidth - indicatorWidth) / 2, spring(dampingRatio = 0.82f, stiffness = 520f), label = "navigation-indicator")
+                        Box(Modifier.offset(x = indicatorOffset).width(indicatorWidth).height(navHeight - 12.dp).align(Alignment.CenterStart).background(Violet.copy(alpha = 0.17f), RoundedCornerShape(24.dp)).border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(24.dp)))
+                        Row(Modifier.fillMaxWidth().height(navHeight), verticalAlignment = Alignment.CenterVertically) {
+                            navItems.forEachIndexed { index, item ->
+                                Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(22.dp)).clickable { selectedTab = item.third; navCollapsed = false }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                    Icon(item.second, contentDescription = item.first, tint = if (activeNavIndex == index) Violet else TextMuted, modifier = Modifier.size(21.dp))
+                                    if (labelAlpha > 0.01f) Text(item.first, color = if (activeNavIndex == index) TextPrimary else TextMuted, fontSize = 9.sp, maxLines = 1, modifier = Modifier.height(12.dp).alpha(labelAlpha))
+                                }
                             }
                         }
                     }
