@@ -1,9 +1,6 @@
 package com.vyora.music
 
 import com.vyora.music.ui.VYORAGlassRoot
-import com.vyora.music.catalog.CatalogTrack
-import com.vyora.music.catalog.InternetArchiveCatalog
-import coil.compose.AsyncImage
 import com.vyora.music.ui.VYORAGlassPanel
 
 import android.content.ComponentName
@@ -11,6 +8,10 @@ import android.database.Cursor
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +25,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Explore
@@ -124,34 +129,31 @@ private fun VYORAApp() {
         trackEntities.map { LocalTrack(Uri.parse(it.uri), it.title, it.artist, it.album, it.durationMs, it.artworkPath) }
     }
     val scope = rememberCoroutineScope()
-    var catalogQuery by remember { mutableStateOf("") }
-    var catalogTracks by remember { mutableStateOf<List<CatalogTrack>>(emptyList()) }
-    var catalogLoading by remember { mutableStateOf(false) }
-    var catalogError by remember { mutableStateOf<String?>(null) }
-    var catalogSearched by remember { mutableStateOf(false) }
-
-    fun searchCatalog(query: String = catalogQuery) {
-        if (query.isBlank()) {
-            catalogError = "Введи название трека или исполнителя."
-            return
-        }
-        catalogLoading = true
-        catalogError = null
-        catalogSearched = true
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    InternetArchiveCatalog.search(query)
+    val hitmosWebView = remember(context) {
+        WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val uri = request.url
+                    if (uri.scheme == "https" && (uri.host == "rus.hitmos.fm" || uri.host == "hitmos.fm")) {
+                        return false
+                    }
+                    if (uri.scheme == "https") {
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
+                        }
+                    }
+                    return true
                 }
-            }.onSuccess { results ->
-                catalogTracks = results
-                if (results.isEmpty()) catalogError = "Ничего не найдено. Попробуй другой запрос."
-            }.onFailure { error ->
-                catalogTracks = emptyList()
-                catalogError = error.message ?: "Не удалось загрузить каталог."
             }
-            catalogLoading = false
+            loadUrl("https://rus.hitmos.fm/")
         }
+    }
+    DisposableEffect(hitmosWebView) {
+        onDispose { hitmosWebView.onPause() }
     }
 
     LaunchedEffect(trackEntities) {
@@ -610,114 +612,25 @@ private fun VYORAApp() {
                     }
                 }
                 2 -> {
-                    Text("Онлайн-каталог", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    Text("Internet Archive · открытая аудиоколлекция", color = TextMuted, fontSize = 12.sp)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = catalogQuery,
-                        onValueChange = { catalogQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Трек или исполнитель") },
-                        placeholder = { Text("Например, electronic, ambient…") },
-                        trailingIcon = {
-                            IconButton(onClick = { searchCatalog() }, enabled = !catalogLoading) {
-                                Icon(Icons.Default.Search, contentDescription = "Искать", tint = Violet)
-                            }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Violet,
-                            unfocusedBorderColor = Color(0xFF393442),
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedLabelColor = Violet,
-                            unfocusedLabelColor = TextMuted,
-                            cursorColor = Violet
-                        )
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(
-                        onClick = { searchCatalog() },
-                        enabled = !catalogLoading && catalogQuery.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (catalogLoading) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Ищем…")
-                        } else {
-                            Icon(Icons.Default.Search, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Найти музыку")
-                        }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text("ПОИСК В INTERNET ARCHIVE", color = TextMuted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                    Spacer(Modifier.height(8.dp))
-                    if (catalogError != null) {
-                        Text(catalogError!!, color = if (catalogSearched) Color(0xFFFFB4AB) else TextMuted, fontSize = 12.sp)
-                    }
-                    if (catalogTracks.isNotEmpty()) {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f, fill = false),
-                            contentPadding = PaddingValues(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                    Column(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            itemsIndexed(catalogTracks, key = { _, track -> track.id }) { _, track ->
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .background(SurfaceDark, RoundedCornerShape(17.dp))
-                                        .clickable {
-                                            val item = MediaItem.Builder()
-                                                .setUri(track.streamUrl)
-                                                .setMediaId("archive:${track.id}")
-                                                .setMediaMetadata(
-                                                    MediaMetadata.Builder()
-                                                        .setTitle(track.title)
-                                                        .setArtist(track.artist)
-                                                        .setAlbumTitle(track.album)
-                                                        .setArtworkUri(track.artworkUrl?.let(Uri::parse))
-                                                        .build()
-                                                ).build()
-                                            controller?.setMediaItem(item)
-                                            controller?.prepare()
-                                            controller?.play()
-                                            selectedTab = 4
-                                        }
-                                        .padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AsyncImage(
-                                        model = track.artworkUrl,
-                                        contentDescription = "Обложка ${track.title}",
-                                        modifier = Modifier.size(54.dp).background(Color(0xFF29213D), RoundedCornerShape(12.dp))
-                                    )
-                                    Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
-                                        Text(track.title, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(track.artist, color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            "${if (track.durationSeconds > 0) formatTime(track.durationSeconds * 1000L) else "Аудиозапись"} · Archive.org",
-                                            color = Violet,
-                                            fontSize = 10.sp
-                                        )
-                                    }
-                                    Icon(Icons.Default.PlayArrow, contentDescription = "Слушать", tint = Violet)
-                                }
-                                track.licenseUrl?.let { license ->
-                                    Text(
-                                        "Лицензия: ${license.substringAfterLast('/').ifBlank { "Creative Commons" }}",
-                                        modifier = Modifier.padding(start = 66.dp, top = 2.dp),
-                                        color = TextMuted,
-                                        fontSize = 9.sp,
-                                        maxLines = 1
-                                    )
-                                }
+                            Column(Modifier.weight(1f)) {
+                                Text("Hitmos", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                                Text("Музыкальный каталог", color = TextMuted, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = { hitmosWebView.reload() }) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Обновить Hitmos", tint = TextMuted)
                             }
                         }
-                    } else if (!catalogLoading && !catalogSearched && catalogError == null) {
-                        Text("Ищи треки и запускай воспроизведение прямо из каталога. Аудио открывается из Internet Archive; поиск не требует ключа.", color = TextMuted, fontSize = 13.sp)
+                        AndroidView(
+                            factory = { hitmosWebView },
+                            modifier = Modifier.fillMaxSize()
+                                .clip(RoundedCornerShape(20.dp))
+                        )
                     }
-                    Text("Показаны материалы с указанной лицензией Creative Commons или Public Domain. Проверь условия на странице записи.", color = TextMuted, fontSize = 9.sp)
                 }
                 else -> {
                     VYORAGlassPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(26.dp)) {
@@ -777,17 +690,65 @@ private fun VYORAApp() {
                 }
             }
             Spacer(Modifier.height(10.dp))
-            VYORAGlassPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(21.dp)) {
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 11.dp, horizontal = 5.dp),
-                horizontalArrangement = Arrangement.SpaceAround,
-                verticalAlignment = Alignment.CenterVertically
+            val navItems = listOf(
+                Triple("Главная", Icons.Default.Home, 0),
+                Triple("Hitmos", Icons.Default.MusicNote, 2),
+                Triple("Медиатека", Icons.Default.LibraryMusic, 3),
+                Triple("Избранное", Icons.Default.FavoriteBorder, 6)
+            )
+            val activeNavIndex = when (selectedTab) {
+                0 -> 0
+                2 -> 1
+                6, 7, 8 -> 3
+                else -> 2
+            }
+            VYORAGlassPanel(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp)
             ) {
-                val tabs = listOf("Главная" to Icons.Default.Home, "Обзор" to Icons.Default.Explore, "Поиск" to Icons.Default.Search, "Медиатека" to Icons.Default.LibraryMusic)
-                tabs.forEachIndexed { index, tab ->
-                    Column(Modifier.clickable { selectedTab = index }.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(tab.second, contentDescription = tab.first, tint = if (selectedTab == index) Violet else TextMuted)
-                        Text(tab.first, color = if (selectedTab == index) Violet else TextMuted, fontSize = 9.sp)
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
+                    val tabWidth = maxWidth / navItems.size
+                    val indicatorWidth = tabWidth * 0.72f
+                    val indicatorOffset by animateDpAsState(
+                        targetValue = tabWidth * activeNavIndex + (tabWidth - indicatorWidth) / 2,
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+                        label = "navigation-indicator"
+                    )
+                    Box(
+                        Modifier.offset(x = indicatorOffset)
+                            .width(indicatorWidth)
+                            .height(46.dp)
+                            .align(Alignment.CenterStart)
+                            .background(Violet.copy(alpha = 0.17f), RoundedCornerShape(24.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().height(54.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        navItems.forEachIndexed { index, item ->
+                            Column(
+                                Modifier.weight(1f).fillMaxHeight()
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .clickable { selectedTab = item.third }
+                                    .padding(vertical = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    item.second,
+                                    contentDescription = item.first,
+                                    tint = if (activeNavIndex == index) Violet else TextMuted,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                                Text(
+                                    item.first,
+                                    color = if (activeNavIndex == index) TextPrimary else TextMuted,
+                                    fontSize = 9.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
